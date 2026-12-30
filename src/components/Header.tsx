@@ -1,20 +1,7 @@
-import { useAppDispatch } from "../stores/hooks";
-import { logoutThunk } from "../features/auth/authSlice";
+import { useAuthStore } from "../stores/useAuthStore";
 
-interface HeaderProps {
-  user: {
-    rut: string;
-    email: string;
-    role: string;
-  } | null;
-}
-
-export const Header = ({ user }: HeaderProps) => {
-  const dispatch = useAppDispatch();
-
-  const handleLogout = () => {
-    dispatch(logoutThunk());
-  };
+export const Header = () => {
+  const { user, cerrarSesion } = useAuthStore();
 
   return (
     <header className="bg-orange-500 text-white p-4 flex justify-between items-center shadow-md">
@@ -26,7 +13,7 @@ export const Header = ({ user }: HeaderProps) => {
         </span>
         <button
           className="bg-gray-700 hover:bg-gray-600 px-4 py-2 rounded text-sm font-semibold transition"
-          onClick={handleLogout}
+          onClick={cerrarSesion}
         >
           Cerrar Sesión
         </button>

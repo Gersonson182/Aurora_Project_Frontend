@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
-import HistoricoDietas from "../features/recipes/historico_dietas";
-import HistoricoProducto from "../features/productos/historico_producto"; 
+import HistoricoDietas from "../features/recipes/HistoricoDietas";
+import HistoricoProducto from "../features/productos/HistoricoProducto"; 
 
 const HistoricoPage = () => {
   const navigate = useNavigate();

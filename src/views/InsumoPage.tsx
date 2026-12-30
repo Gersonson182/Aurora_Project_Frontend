@@ -24,7 +24,7 @@ const InsumoPage = () => {
 
         <div className="flex space-x-4">
           <button
-            onClick={() => navigate("/insumos/recetas")}
+            onClick={() => navigate("/insumos/dieta")}
             className={`px-4 py-2 rounded ${
               selectedView === "dietas"
                 ? "bg-orange-500 text-white"
@@ -55,5 +55,3 @@ const InsumoPage = () => {
 };
 
 export default InsumoPage;
-
-

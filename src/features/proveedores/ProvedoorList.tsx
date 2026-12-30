@@ -1,22 +1,18 @@
-import { useEffect, useState } from "react";
-import { useAppDispatch, useAppSelector } from "../../stores/hooks";
-import { fetchProvidersThunk, updateProviderThunk, createProviderThunk } from "./proveedorSlice";
-import { showNotification } from "../../stores/notificationsSlice";
+import { useState } from "react";
+import { mensajeError } from "../../lib/errores";
+import { notificar } from "../../stores/useNotificationStore";
+import { useGuardarProveedor, useProveedores } from "./hooks";
 import { FaEdit, FaCheck, FaPlusCircle } from "react-icons/fa";
 
 const ProveedorList = () => {
-  const dispatch = useAppDispatch();
-  const { providers } = useAppSelector((state) => state.proveedorSlice);
+  const { data: providers = [], isError } = useProveedores();
+  const guardar = useGuardarProveedor();
 
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editedNombre, setEditedNombre] = useState<string>("");
   const [editedContacto, setEditedContacto] = useState<string>("");
   const [newNombre, setNewNombre] = useState<string>("");
   const [newContacto, setNewContacto] = useState<string>("");
-
-  useEffect(() => {
-    dispatch(fetchProvidersThunk());
-  }, [dispatch]);
 
   // ✅ Editar proveedor
   const handleEdit = (id: number, nombre: string, contacto: string) => {
@@ -26,43 +22,38 @@ const ProveedorList = () => {
   };
 
   // ✅ Guardar cambios
-  const handleSave = async () => {
-    if (!editedNombre.trim() || !editedContacto.trim()) {
-      dispatch(showNotification({ message: "Los campos no pueden estar vacíos", type: "error" }));
-      return;
-    }
-
+  const handleSave = () => {
     if (editingId === null) return;
+    const datos = { nombre: editedNombre.trim(), contacto: editedContacto.trim() };
+    if (!datos.nombre || !datos.contacto) return notificar("Los campos no pueden estar vacíos", "error");
 
-    try {
-      await dispatch(updateProviderThunk({ id: editingId, nombre: editedNombre, contacto: editedContacto })).unwrap();
-      dispatch(showNotification({ message: "Proveedor actualizado correctamente", type: "success" }));
-      setEditingId(null);
-    } catch {
-      dispatch(showNotification({ message: "Error al actualizar el proveedor", type: "error" }));
-    }
+    guardar.mutate({ id: editingId, ...datos }, {
+      onSuccess: () => {
+        notificar("Proveedor actualizado correctamente");
+        setEditingId(null);
+      },
+      onError: (error) => notificar(mensajeError(error, "Error al actualizar el proveedor"), "error"),
+    });
   };
 
-  // ✅ Agregar nuevo proveedor
-  const handleAddProvider = async () => {
-    if (!newNombre.trim() || !newContacto.trim()) {
-      dispatch(showNotification({ message: "Los campos no pueden estar vacíos", type: "error" }));
-      return;
-    }
+  const handleAddProvider = () => {
+    const datos = { nombre: newNombre.trim(), contacto: newContacto.trim() };
+    if (!datos.nombre || !datos.contacto) return notificar("Los campos no pueden estar vacíos", "error");
 
-    try {
-      await dispatch(createProviderThunk({ nombre: newNombre, contacto: newContacto })).unwrap();
-      dispatch(showNotification({ message: "Proveedor añadido correctamente", type: "success" }));
-      setNewNombre("");
-      setNewContacto("");
-    } catch {
-      dispatch(showNotification({ message: "Error al añadir el proveedor", type: "error" }));
-    }
+    guardar.mutate(datos, {
+      onSuccess: () => {
+        notificar("Proveedor añadido correctamente");
+        setNewNombre("");
+        setNewContacto("");
+      },
+      onError: (error) => notificar(mensajeError(error, "Error al añadir el proveedor"), "error"),
+    });
   };
 
   return (
     <div className="p-6 bg-white shadow-md rounded-lg">
       <h2 className="text-xl font-bold mb-4">Gestión de Proveedores</h2>
+      {isError && <p className="text-red-500 mb-4">No se pudieron cargar los proveedores.</p>}
 
       {/* ✅ Formulario para agregar nuevo proveedor */}
       <div className="mb-4 flex space-x-2">

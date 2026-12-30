@@ -1,355 +1,255 @@
-import React, { useEffect, useState } from "react";
-import { useAppDispatch, useAppSelector } from "../../stores/hooks";
+import { useState } from "react";
+import { FaCheck, FaEdit, FaPlusCircle, FaTimes, FaTrash } from "react-icons/fa";
+import { Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
+import ConfirmDialog from "../../components/ConfirmDialog";
+import { mensajeError } from "../../lib/errores";
+import { notificar } from "../../stores/useNotificationStore";
+import type { Recipe } from "../../types";
+import { calcularTotales, superaMaximo } from "../../utils/recetas";
 import {
-  fetchRecipesThunk,
-  deleteRecipeThunk,
-  updateRecipeThunk,
-  setEtapaSeleccionada,
-  setCustomKilos,
-  exportRecipesThunk
-} from "./recipeSlice";
-import { Recipe } from "../../types";
-import { showValidationNotification } from "../../stores/validacionNotificationSlice";
-import { showNotification } from "../../stores/notificationsSlice";
-import NotificacionValidacion from "../../components/ValidacionNotification";
-import Notification from "../../components/Notification";
+  useActualizarReceta,
+  useEliminarReceta,
+  useEtapas,
+  useExportarRecetas,
+  useRecetas,
+} from "./hooks";
+import ModalKilogramos from "./ModalAdicional";
 import ModalRecetaProducto from "./ModalRecetaProducto";
-import CustomKilosModal from "./ModalAdicional"; // Modal personalizado
-import { FaEdit, FaTrash, FaCheck, FaPlusCircle } from "react-icons/fa";
-import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer, Legend } from "recharts";
-
-const etapas = [
-  { id: 1, nombre: "Pollita 1-8 semanas" },
-  { id: 2, nombre: "Recria 9-19 semanas" },
-  { id: 3, nombre: "Pre-postura"},
-  { id: 4, nombre: "Ponedora Incial 20-55 semanas" },
-  { id: 5, nombre: "Ponedora Final 56-110 semanas" },
-];
 
 const COLORS = [
-  "#FFBB28",
-  "#FF8042",
-  "#0088FE",
-  "#00C49F",
-  "#FF4560",
-  "#775DD0",
-  "#00E396",
-  "#FEB019",
-  "#FF6699",
-  "#663399",
-  "#FFC75F",
-  "#F9A825",
+  "#FFBB28", "#FF8042", "#0088FE", "#00C49F", "#FF4560", "#775DD0",
+  "#00E396", "#FEB019", "#FF6699", "#663399", "#FFC75F", "#F9A825",
 ];
 
+/** Se puede editar el porcentaje o los kilos; el otro valor se calcula. */
+interface Edicion {
+  id: number;
+  campo: "porcentaje" | "kilos";
+  texto: string;
+}
+
+type Confirmacion =
+  | { tipo: "guardar"; id: number; porcentaje: number }
+  | { tipo: "eliminar"; id: number };
+
+const porcentajeDe = ({ campo, texto }: Edicion) =>
+  texto.trim() === "" ? NaN : campo === "kilos" ? Number(texto) / 10 : Number(texto);
+
+const valorCampo = (edicion: Edicion, campo: Edicion["campo"]) => {
+  if (edicion.campo === campo) return edicion.texto;
+  const porcentaje = porcentajeDe(edicion);
+  if (Number.isNaN(porcentaje)) return "";
+  return Number((campo === "kilos" ? porcentaje * 10 : porcentaje).toFixed(4)).toString();
+};
+
 const RecipeList = () => {
-  const [isCustomKilosModalOpen, setIsCustomKilosModalOpen] = useState(false);
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const { recipes, totals, etapaSeleccionada, customKilosPorEtapa } = useAppSelector((state) => state.recipeSlice);
-  const [editingId, setEditingId] = useState<number | null>(null);
-  const [editedValue, setEditedValue] = useState<string>("");
-  const [pendingSave, setPendingSave] = useState<Recipe | null>(null);
-  const [pendingDeleteId, setPendingDeleteId] = useState<number | null>(null);
-  const dispatch = useAppDispatch();
+  const { data: etapas = [] } = useEtapas();
+  const { data: recetas = [], isPending, isError } = useRecetas();
+  const actualizar = useActualizarReceta();
+  const eliminar = useEliminarReceta();
+  const exportar = useExportarRecetas();
 
-  const handleExportRecipes = () => {
-    dispatch(exportRecipesThunk());
-  }
+  const [etapaId, setEtapaId] = useState<number | null>(null);
+  const [edicion, setEdicion] = useState<Edicion | null>(null);
+  const [confirmacion, setConfirmacion] = useState<Confirmacion | null>(null);
+  const [modal, setModal] = useState<"productos" | "kilogramos" | null>(null);
 
-  const handleOpenCustomKilosModal = () => {
-    setIsCustomKilosModalOpen(true);
-  };
+  const etapa = etapas.find((e) => e.id === etapaId);
+  const ingredientes = recetas.filter((r) => r.etapa_id === etapaId);
+  const totales = calcularTotales(ingredientes);
 
-  const handleCloseCustomKilosModal = () => {
-    setIsCustomKilosModalOpen(false);
-  };
-
-
-  useEffect(() => {
-    dispatch(fetchRecipesThunk());
-  }, [dispatch]);
-
-  // Manejar clic fuera para desactivar edición
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      const target = event.target as HTMLElement;
-      const isInsideTable = !!target.closest(".recipe-table");
-      if (!isInsideTable) {
-        setEditingId(null);
-      }
-    };
-
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => {
-      document.removeEventListener("mousedown", handleClickOutside);
-    };
-  }, []);
-
-  const recetasFiltradas = etapaSeleccionada
-    ? recipes.filter((r) => r.etapa_id === etapaSeleccionada)
-    : [];
-
-  const chartData = recetasFiltradas.map((receta) => ({
-    name: receta.producto,
-    value: receta.porcentaje_tonelada,
-  }));
-
-  const handleEdit = (recipe: Recipe) => {
-    setEditingId(recipe.id);
-    setEditedValue(recipe.porcentaje_tonelada.toString());
-  };
-
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setEditedValue(e.target.value);
-  };
-
-  const handleSaveRequest = (recipe: Recipe) => {
-    const newPercentage = parseFloat(editedValue);
-
-    if (isNaN(newPercentage)) {
-      dispatch(showNotification({ message: "Valor inválido", type: "error" }));
-      return;
+  const pedirGuardado = (receta: Recipe) => {
+    if (!edicion) return;
+    const porcentaje = porcentajeDe(edicion);
+    if (Number.isNaN(porcentaje) || porcentaje < 0) return notificar("Valor inválido", "error");
+    if (superaMaximo(totales.porcentaje - receta.porcentaje_tonelada + porcentaje)) {
+      return notificar("El total no puede superar el 100%", "error");
     }
+    setConfirmacion({ tipo: "guardar", id: receta.id, porcentaje });
+  };
 
-    const totalActual = totals.totalPorcentaje - recipe.porcentaje_tonelada + newPercentage;
-    if (totalActual > 100) {
-      dispatch(showNotification({ message: "El total no puede superar el 100%", type: "error" }));
-      return;
+  const handleConfirm = () => {
+    if (!confirmacion) return;
+    if (confirmacion.tipo === "guardar") {
+      actualizar.mutate(confirmacion, {
+        onSuccess: () => {
+          notificar("Receta actualizada correctamente.");
+          setEdicion(null);
+        },
+        onError: (error) => notificar(mensajeError(error, "Error al actualizar la receta."), "error"),
+      });
+    } else {
+      eliminar.mutate(confirmacion.id, {
+        onSuccess: () => notificar("Receta eliminada correctamente."),
+        onError: (error) => notificar(mensajeError(error, "Error al eliminar la receta."), "error"),
+      });
     }
+    setConfirmacion(null);
+  };
 
-    setPendingSave({
-      ...recipe,
-      porcentaje_tonelada: newPercentage,
-    });
-
-    dispatch(
-      showValidationNotification({
-        message: "¿Deseas guardar los cambios?",
-        actionType: "update",
-      })
+  const campoEditable = (campo: Edicion["campo"], etiqueta: string) =>
+    edicion && (
+      <input
+        type="number"
+        step="any"
+        aria-label={etiqueta}
+        autoFocus={campo === "porcentaje"}
+        value={valorCampo(edicion, campo)}
+        onChange={(e) => setEdicion({ ...edicion, campo, texto: e.target.value })}
+      />
     );
-  };
 
-  const handleConfirmSave = async () => {
-    if (pendingSave) {
-      try {
-        await dispatch(
-          updateRecipeThunk({
-            id: pendingSave.id,
-            porcentaje_tonelada: pendingSave.porcentaje_tonelada,
-          })
-        );
-        dispatch(fetchRecipesThunk());
-        dispatch(showNotification({ message: "Receta actualizada correctamente.", type: "success" }));
-      } catch (error) {
-        dispatch(showNotification({ message: "Error al actualizar la receta.", type: "error" }));
-      } finally {
-        setEditingId(null);
-        setPendingSave(null);
-      }
-    }
-  };
-
-  const handleDeleteRequest = (id: number) => {
-    setPendingDeleteId(id);
-    dispatch(
-      showValidationNotification({
-        message: "¿Estás seguro de eliminar esta receta?",
-        actionType: "delete",
-      })
-    );
-  };
-
-  const handleConfirmDelete = async () => {
-    if (pendingDeleteId !== null) {
-      try {
-        await dispatch(deleteRecipeThunk(pendingDeleteId));
-        dispatch(fetchRecipesThunk());
-        dispatch(showNotification({ message: "Receta eliminada correctamente.", type: "success" }));
-      } catch (error) {
-        dispatch(showNotification({ message: "Error al eliminar la receta.", type: "error" }));
-      } finally {
-        setPendingDeleteId(null);
-      }
-    }
-  };
-
-  const handleAddProductClick = () => {
-    setIsModalOpen(true);
-  };
-
-  const handleCloseModal = () => {
-    setIsModalOpen(false);
-  };
-
-  const handleKgChange = (e: React.ChangeEvent<HTMLInputElement>, recipe: Recipe) => {
-    let newKilos = e.target.value;
-  
-    if (newKilos === "") {
-      setEditedValue(""); // Permite que el usuario borre el campo temporalmente
-      return;
-    }
-  
-    const kilosNumber = parseFloat(newKilos);
-  
-    if (isNaN(kilosNumber)) {
-      dispatch(showNotification({ message: "Valor inválido", type: "error" }));
-      return;
-    }
-  
-    const newPercentage = kilosNumber / 10;
-    setEditedValue(newPercentage.toString()); //  Guarda el porcentaje sin `.00` hasta que se complete la edición
-  };
-  
+  if (isPending) return <p>Cargando...</p>;
+  if (isError) return <p className="text-red-500">No se pudieron cargar las recetas.</p>;
 
   return (
     <div>
-      <div className="flex space-x-4 mb-4">
-        {etapas.map((etapa) => (
+      <div className="flex flex-wrap gap-4 mb-4">
+        {etapas.map(({ id, nombre }) => (
           <button
-            key={etapa.id}
-            onClick={() => dispatch(setEtapaSeleccionada(etapa.id))}
+            key={id}
+            onClick={() => {
+              setEtapaId(id);
+              setEdicion(null);
+            }}
             className={`px-4 py-2 rounded ${
-              etapaSeleccionada === etapa.id
-                ? "bg-orange-500 text-white"
-                : "bg-gray-200 text-gray-700"
+              etapaId === id ? "bg-orange-500 text-white" : "bg-gray-200 text-gray-700"
             }`}
           >
-            {etapa.nombre}
+            {nombre}
           </button>
         ))}
       </div>
 
       <div className="flex">
-        <div className="w-2/3 recipe-table relative">
-          <h3 className="text-lg font-semibold mb-4">
-            DIETAS - {etapas.find((e) => e.id === etapaSeleccionada)?.nombre || "Selecciona una etapa"}
-          </h3>
+        <div className="w-2/3">
+          <h3 className="text-lg font-semibold mb-4">DIETAS - {etapa?.nombre ?? "Selecciona una etapa"}</h3>
 
-          {!etapaSeleccionada ? (
+          {!etapa ? (
             <p className="text-gray-600">Por favor, selecciona una etapa para ver las recetas.</p>
           ) : (
-            <table className="w-full border-collapse border border-gray-300">
-              <thead>
-                <tr className="bg-gray-200">
-                  <th>Producto</th>
-                  <th>% Tonelada</th>
-                  <th>Kilogramos</th>
-                  <th>Costo Sin IVA</th>
-                  <th>Costo IVA</th>
-                  <th>Kg(Per.)</th>
-                  <th>Acciones</th>
-                </tr>
-              </thead>
-              <tbody>
-                {recetasFiltradas.map((recipe) => (
-                  <tr key={recipe.id}>
-                    <td>{recipe.producto}</td>
-                    <td className="text-orange-500 font-bold">
-                      {editingId === recipe.id ? (
-                        <input
-                          type="number"
-                          value={editedValue}
-                          onChange={handleChange}
-                          autoFocus
-                          onBlur={() => setEditedValue(parseFloat(editedValue).toFixed(2))} // Aplica formato cuando se pierde el foco
-                        />
-                      ) : (
-                        <span>{recipe.porcentaje_tonelada.toFixed(2)}</span> //  Muestra con formato solo cuando no está en edición
-                      )}
-                    </td>
-
-                    <td className="text-orange-500 font-bold">
-                      {editingId === recipe.id ? (
-                        <input
-                          type="number"
-                          value={editedValue ? (parseFloat(editedValue) * 10).toString() : ""}
-                          onChange={(e) => handleKgChange(e, recipe)}
-                          onBlur={(e) => {
-                            const value = parseFloat(e.target.value) / 10;
-                            setEditedValue(value.toFixed(2)); // Solo formatea cuando se termina de editar
-                          }}
-                        />
-                      ) : (
-                        <span>{(recipe.porcentaje_tonelada * 10).toFixed(2)} kg</span>
-                      )}
-                    </td>
-                    <td>${recipe.costo_sin_iva.toFixed(2)}</td>
-                    <td>${recipe.costo_con_iva.toFixed(2)}</td>
-                    <td className="text-blue-500 font-bold">{recipe.kilogramos_personalizados?.toFixed(2)}kg</td>
-                    <td>
-                      {editingId === recipe.id ? (
-                        <button onClick={() => handleSaveRequest(recipe)}>
-                          <FaCheck />
-                        </button>
-                      ) : (
-                        <button onClick={() => handleEdit(recipe)}>
-                          <FaEdit />
-                        </button>
-                      )}
-                      <button onClick={() => handleDeleteRequest(recipe.id)}>
-                        <FaTrash />
-                      </button>
-                    </td>
+            <>
+              <table className="w-full border-collapse border border-gray-300">
+                <thead>
+                  <tr className="bg-gray-200">
+                    <th>Producto</th>
+                    <th>% Tonelada</th>
+                    <th>Kilogramos</th>
+                    <th>Costo Sin IVA</th>
+                    <th>Costo IVA</th>
+                    <th>Kg(Per.)</th>
+                    <th>Acciones</th>
                   </tr>
-                ))}
-                <tr className="font-bold bg-gray-100">
-                  <td>Totales</td>
-                  <td>{totals.totalPorcentaje.toFixed(2)}%</td>
-                  <td>{totals.totalKilogramos.toFixed(2)}</td>
-                  <td>${totals.totalCostoSinIVA.toFixed(2)}</td>
-                  <td>${totals.totalCostoConIVA.toFixed(2)}</td>
-                  <td>{totals.totalKilogramosPersonalizados.toFixed(2)} kg</td> 
-                  <td></td>
-               
-                </tr>
-              </tbody>
-            </table>
-          )}
+                </thead>
+                <tbody>
+                  {ingredientes.map((receta) => {
+                    const editando = edicion?.id === receta.id;
+                    return (
+                      <tr key={receta.id}>
+                        <td>{receta.producto}</td>
+                        <td className="text-orange-500 font-bold">
+                          {editando
+                            ? campoEditable("porcentaje", "Porcentaje por tonelada")
+                            : receta.porcentaje_tonelada.toFixed(2)}
+                        </td>
+                        <td className="text-orange-500 font-bold">
+                          {editando
+                            ? campoEditable("kilos", "Kilogramos por tonelada")
+                            : `${(receta.porcentaje_tonelada * 10).toFixed(2)} kg`}
+                        </td>
+                        <td>${receta.costo_sin_iva.toFixed(2)}</td>
+                        <td>${receta.costo_con_iva.toFixed(2)}</td>
+                        <td className="text-blue-500 font-bold">
+                          {receta.kilogramos_personalizados.toFixed(2)} kg
+                        </td>
+                        <td className="space-x-2">
+                          {editando ? (
+                            <>
+                              <button aria-label="Guardar" onClick={() => pedirGuardado(receta)}>
+                                <FaCheck />
+                              </button>
+                              <button aria-label="Cancelar edición" onClick={() => setEdicion(null)}>
+                                <FaTimes />
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              aria-label={`Editar ${receta.producto}`}
+                              onClick={() =>
+                                setEdicion({
+                                  id: receta.id,
+                                  campo: "porcentaje",
+                                  texto: receta.porcentaje_tonelada.toString(),
+                                })
+                              }
+                            >
+                              <FaEdit />
+                            </button>
+                          )}
+                          <button
+                            aria-label={`Eliminar ${receta.producto}`}
+                            onClick={() => setConfirmacion({ tipo: "eliminar", id: receta.id })}
+                          >
+                            <FaTrash />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  <tr className="font-bold bg-gray-100">
+                    <td>Totales</td>
+                    <td>{totales.porcentaje.toFixed(2)}%</td>
+                    <td>{totales.kilogramos.toFixed(2)} kg</td>
+                    <td>${totales.costoSinIva.toFixed(2)}</td>
+                    <td>${totales.costoConIva.toFixed(2)}</td>
+                    <td>{totales.kilogramosPersonalizados.toFixed(2)} kg</td>
+                    <td></td>
+                  </tr>
+                </tbody>
+              </table>
 
-<div className="mt-3 flex space-x-4">
-  {etapaSeleccionada && totals.totalPorcentaje < 110 && (
-    <button
-      className="mt-4 bg-orange-500 text-white px-4 py-2 rounded flex items-center"
-      onClick={handleAddProductClick}
-    >
-      <FaPlusCircle className="mr-2" />
-      Añadir Producto
-    </button>
-  )}
-  {etapaSeleccionada && totals.totalPorcentaje < 110 && (
-    <button
-      className="mt-4 bg-blue-500 text-white px-4 py-2 rounded flex items-center"
-      onClick={handleOpenCustomKilosModal}
-    >
-      <FaPlusCircle className="mr-2" />
-      Personalizar Kg Dieta
-    </button>
-  )}
-  {etapaSeleccionada && totals.totalPorcentaje < 110 && (
-    <button
-      className="mt-4 bg-green-500 text-white px-4 py-2 rounded flex items-center"
-      onClick={handleExportRecipes}
-    >
-      Exportar a Excel
-    </button>
-  )}
- 
-</div>
- </div>
+              <div className="mt-6 flex space-x-4">
+                <button
+                  className="bg-orange-500 text-white px-4 py-2 rounded flex items-center"
+                  onClick={() => setModal("productos")}
+                >
+                  <FaPlusCircle className="mr-2" />
+                  Añadir Producto
+                </button>
+                <button
+                  className="bg-blue-500 text-white px-4 py-2 rounded flex items-center"
+                  onClick={() => setModal("kilogramos")}
+                >
+                  <FaPlusCircle className="mr-2" />
+                  Personalizar Kg Dieta
+                </button>
+                <button
+                  className="bg-green-500 text-white px-4 py-2 rounded"
+                  disabled={exportar.isPending}
+                  onClick={() =>
+                    exportar.mutate(undefined, {
+                      onError: () => notificar("Error al exportar las recetas.", "error"),
+                    })
+                  }
+                >
+                  Exportar a Excel
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+
         <div className="w-1/3 flex items-center justify-center">
           <ResponsiveContainer width="100%" height={400}>
             <PieChart>
               <Pie
-                data={chartData}
-                cx="50%"
-                cy="50%"
+                data={ingredientes.map((r) => ({ name: r.producto, value: r.porcentaje_tonelada }))}
                 innerRadius={50}
                 outerRadius={100}
-                fill="#8884d8"
                 dataKey="value"
               >
-                {chartData.map((entry, index) => (
-                  <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                {ingredientes.map((receta, i) => (
+                  <Cell key={receta.id} fill={COLORS[i % COLORS.length]} />
                 ))}
               </Pie>
               <Tooltip />
@@ -359,49 +259,25 @@ const RecipeList = () => {
         </div>
       </div>
 
-      <ModalRecetaProducto
-        isOpen={isModalOpen}
-        onClose={handleCloseModal}
-        etapaId={etapaSeleccionada || 0}
-      />
-
-<CustomKilosModal
-    isOpen={isCustomKilosModalOpen}
-    onClose={handleCloseCustomKilosModal}
-    etapaId={etapaSeleccionada ?? 0} // Evita valores null pasándolo a 0 si es necesario
-    onSave={(etapaId, kilos) => {
-        if (etapaId === 0) {
-            console.error(" Error: No se ha seleccionado una etapa.");
-            dispatch(showNotification({ message: "Selecciona una etapa antes de personalizar.", type: "error" }));
-            return;
-        }
-
-        console.log(`🟡 Actualizando kilogramos personalizados: ${kilos} en etapa: ${etapaId}`);
-        
-        dispatch(setCustomKilos({ etapaId, customKilos: kilos }));
-        dispatch(fetchRecipesThunk())
-            .then(() => dispatch(showNotification({ message: "Capacidad personalizada guardada.", type: "success" })))
-            .catch(() => dispatch(showNotification({ message: "Error al actualizar la capacidad.", type: "error" })));
-    }}
-/>
-            
-      <NotificacionValidacion onConfirmSave={handleConfirmSave} onConfirmDelete={handleConfirmDelete} />
-      <Notification />
+      {etapa && modal === "productos" && (
+        <ModalRecetaProducto etapaId={etapa.id} ingredientes={ingredientes} onClose={() => setModal(null)} />
+      )}
+      {etapa && modal === "kilogramos" && (
+        <ModalKilogramos etapa={etapa} onClose={() => setModal(null)} />
+      )}
+      {confirmacion && (
+        <ConfirmDialog
+          message={
+            confirmacion.tipo === "guardar"
+              ? "¿Deseas guardar los cambios?"
+              : "¿Estás seguro de eliminar este producto de la receta?"
+          }
+          onConfirm={handleConfirm}
+          onCancel={() => setConfirmacion(null)}
+        />
+      )}
     </div>
   );
 };
 
 export default RecipeList;
-
-
-
-
-
-
-
-
-
-
-
-
-

@@ -1,110 +1,63 @@
-import { useEffect, useState, useRef } from "react";
-import { useNavigate } from "react-router-dom"; // ✅ Requiere react-router-dom
-import { useAppDispatch, useAppSelector } from "../../stores/hooks";
-import { loginThunk } from "./authSlice";
+import { FormEvent, useState } from "react";
+import { Link, Navigate } from "react-router-dom";
+import { mensajeError } from "../../lib/errores";
+import { useAuthStore } from "../../stores/useAuthStore";
+import { useLogin } from "./hooks";
+
+const formatRut = (rut: string) => {
+  const limpio = rut.replace(/[^0-9kK]/g, "").toUpperCase();
+  if (limpio.length < 2) return limpio;
+  const cuerpo = limpio.slice(0, -1).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  return `${cuerpo}-${limpio.slice(-1)}`;
+};
 
 const Login = () => {
-  const navigate = useNavigate(); //  Inicializar la navegación
-  const dispatch = useAppDispatch();
-  const { isAuthenticated, error, loading } = useAppSelector((state) => state.authSlice);
+  const token = useAuthStore((state) => state.token);
   const [rut, setRut] = useState("");
   const [password, setPassword] = useState("");
-  const loginButtonRef = useRef<HTMLButtonElement>(null);
+  const login = useLogin();
 
-  useEffect(() => {
-    console.log("🔍 Estado de autenticación en Redux:", isAuthenticated);
+  if (token) return <Navigate to="/insumos/dieta" replace />;
 
-    if (isAuthenticated) {
-      console.log("✅ Usuario autenticado, redirigiendo a la página de insumos...");
-      navigate("/insumos/dieta", { replace: true }); // ✅ Redirigir a TestPage
-    }
-  }, [isAuthenticated, navigate]);
-
-  const handleLogin = async () => {
-    console.log("🔍 Intentando iniciar sesión con:", { rut, password });
-
-    if (!loading) {
-      await dispatch(loginThunk({ rut, password }));
-
-      // ✅ Verifica si el token se almacena correctamente después del login
-      setTimeout(() => {
-        console.log("🔹 Token en LocalStorage después del login:", localStorage.getItem("access_token"));
-      }, 500);
-    }
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    login.mutate({ rut, password });
   };
-
-  const handleKeyPress = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter" && loginButtonRef.current) {
-      loginButtonRef.current.click(); // Simula un clic en el botón "Ingresar"
-    }
-  };
-  
-  // Función para formatear el RUT sin bloquear correos
-  const formatRut = (rut: string) => {
-    // Limpiar el RUT dejando solo números y la letra K (mayúscula o minúscula)
-    let cleanRut = rut.replace(/[^0-9kK]/g, "").toUpperCase();
-    // Si el RUT tiene al menos 2 caracteres, aplicar el formato
-    if (cleanRut.length > 1) {
-      let rutBody = cleanRut.slice(0, -1); // Números del RUT
-      let dv = cleanRut.slice(-1); // Dígito verificador (último carácter)
-      //  Agregar los puntos cada 3 dígitos
-      rutBody = rutBody.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-      // Unir el cuerpo del RUT con el dígito verificador
-      cleanRut = `${rutBody}-${dv}`;
-    }
-    return cleanRut;
-  };
-  
-  
-  
-  
 
   return (
     <div className="flex items-center justify-center h-screen bg-gray-100">
-      <div className="bg-white p-8 rounded shadow-md w-96">
+      <form onSubmit={handleSubmit} className="bg-white p-8 rounded shadow-md w-96">
         <h2 className="text-2xl font-bold mb-6">Iniciar Sesión</h2>
         <input
           type="text"
-          placeholder="RUT o Correo"
+          placeholder="RUT"
+          autoComplete="username"
+          required
           value={rut}
-          onChange={(e) => setRut(formatRut(e.target.value))} // ✅ Detección automática de RUT o Correo
-          onKeyDown={handleKeyPress} 
+          onChange={(e) => setRut(formatRut(e.target.value))}
           className="w-full px-3 py-2 border rounded mb-4"
         />
-
         <input
           type="password"
-          onKeyDown={handleKeyPress} 
           placeholder="Contraseña"
+          autoComplete="current-password"
+          required
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           className="w-full px-3 py-2 border rounded mb-4"
         />
-        <button
-          ref={loginButtonRef}
-          onClick={handleLogin}
-          className="w-full bg-blue-500 text-white py-2 rounded"
-          disabled={loading}
-        >
-          {loading ? "Cargando..." : "Ingresar"}
+        <button className="w-full bg-blue-500 text-white py-2 rounded" disabled={login.isPending}>
+          {login.isPending ? "Cargando..." : "Ingresar"}
         </button>
-
-        {error && <p className="text-red-500 mt-4">{error}</p>}
-      </div>
+        {login.isError && (
+          <p className="text-red-500 mt-4">{mensajeError(login.error, "Error al iniciar sesión")}</p>
+        )}
+        <Link to="/register" className="block mt-4 text-sm text-blue-600">
+          Crear una cuenta
+        </Link>
+      </form>
     </div>
   );
 };
 
 export default Login;
-
-
-
-
-
-
-
-
-
-
-
-

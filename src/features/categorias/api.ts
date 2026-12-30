@@ -1,5 +1,5 @@
 import apiClient from "../../services/ApiClient";
-import { Categoria } from "../../types";
+import type { Categoria } from "../../types";
 
 //  Obtener todas las categorías
 export const fetchCategories = async (): Promise<Categoria[]> => {

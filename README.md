@@ -1,5 +1,12 @@
-PROYECTO DOÑA AURORA - React-Redux-Toolkit + Typescript + Tailwindcss
+# Aurora Project Frontend
 
-Este proyecto es parte del front-end (no proyecto completo por temas de seguridad) de Doña Aurora Hecho con React-Redux-Toolkit
+Interfaz para gestionar recetas de alimento de gallinas ponedoras. Consume la API de Aurora Project.
 
-Exitos :)!
+React, TypeScript, React Query, Zustand, Tailwind CSS y Recharts.
+
+```powershell
+npm install
+npm run dev
+```
+
+La API se busca en `http://127.0.0.1:8000/api`. Para usar otra, define `VITE_API_URL`.

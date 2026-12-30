@@ -2,23 +2,20 @@ import { Fragment, useEffect } from "react";
 import { CheckCircleIcon, XCircleIcon } from "@heroicons/react/24/outline";
 import { XMarkIcon } from "@heroicons/react/20/solid";
 import { Transition } from "@headlessui/react";
-import { useSelector, useDispatch } from "react-redux";
-import { RootState } from "../stores/store";
-import { hideNotification } from "../stores/notificationsSlice";
+import { useNotificationStore } from "../stores/useNotificationStore";
 
 export default function Notification() {
-  const notification = useSelector((state: RootState) => state.notifications.notification);
-  const dispatch = useDispatch();
+  const { notification, ocultar } = useNotificationStore();
 
   useEffect(() => {
     if(notification) {
         const timer = setTimeout(() => {
-            dispatch(hideNotification());
+            ocultar();
         }, 3000);
         return () =>  clearTimeout(timer)
     }
 
-  },[notification, dispatch]);
+  },[notification, ocultar]);
 
   if (!notification) return null;
 
@@ -56,7 +53,7 @@ export default function Notification() {
                   <button
                     type="button"
                     className="inline-flex rounded-md bg-white text-gray-400 hover:text-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
-                    onClick={() => dispatch(hideNotification())}
+                    onClick={ocultar}
                   >
                     <span className="sr-only">Cerrar</span>
                     <XMarkIcon className="h-5 w-5" aria-hidden="true" />

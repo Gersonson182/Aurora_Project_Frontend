@@ -1,5 +1,5 @@
 import apiClient from "../../services/ApiClient";
-import { Proveedor } from "../../types";
+import type { Proveedor } from "../../types";
 
 // 🟢 Obtener todos los proveedores
 export const fetchProviders = async (): Promise<Proveedor[]> => {
